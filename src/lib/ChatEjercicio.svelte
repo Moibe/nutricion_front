@@ -33,7 +33,7 @@
     preResultado = null,
     contextoHermanos = null,
     pesoKg = null,
-    hayMuyFrecuentes = false,
+    onFavoritoGuardado,
     onElegirResultado,
     etiquetaElegir = 'Guardar'
   }: {
@@ -44,9 +44,8 @@
     mostrarTitulo?: boolean;
     // Se llama tras un guardado exitoso — el padre lo usa para mostrar el
     // resultado en la bitácora, y por default también para cerrar el panel.
-    // mantenerAbierto=true (solo lo manda usarFavorito) le pide NO cerrarlo:
-    // agregar un frecuente es una acción rápida que se espera repetir varias
-    // veces seguidas, así que replegar el panel en cada una sería de más.
+    // (mantenerAbierto lo usan los frecuentes de la página, que comparten el
+    // mismo manejador; este chat ya no lo manda.)
     onGuardado?: (resultado: ResultadoGuardado, opciones?: { mantenerAbierto?: boolean }) => void;
     // Para reabrir la conversación de un ejercicio ya guardado en vez de
     // empezar una nueva.
@@ -60,11 +59,9 @@
     // en el primer turno para que el asistente no lo tenga que preguntar.
     // A diferencia de contextoHermanos, SÍ aplica también al editar.
     pesoKg?: number | null;
-    // ¿La página está mostrando la rejilla de Muy frecuentes? La rejilla vive
-    // afuera, así que este chat no puede saberlo solo -- y sin esto el chip
-    // invitaría a arrastrarlo a un destino que no existe (p. ej. si la API de
-    // muy-frecuentes-ejercicio no responde).
-    hayMuyFrecuentes?: boolean;
+    // Se guardó un resultado como frecuente (☆): la lista de "Tus frecuentes"
+    // vive en la página, que lo agrega ahí.
+    onFavoritoGuardado?: (fav: Favorito) => void;
     // Modo elegir-resultado: en vez del Guardar que registra el ejercicio del
     // día, cada resultado ofrece un solo botón (etiquetaElegir) que entrega el
     // concepto y las kcal al padre — lo usa el modal de Muy frecuentes.
@@ -207,36 +204,14 @@
   let savedIdx = $state<Set<number>>(new Set());
   let saveError = $state<string | null>(null);
 
-  // Favoritos: ejercicios ya estimados por la IA que el usuario decide
-  // "recordar" para reusarlos con un tap (POST directo a /ejercicios/chat,
-  // sin pasar por /chat-ejercicio) en vez de volver a describirlos y gastar
-  // otra llamada.
-  let favoritos = $state<Favorito[]>([]);
+  // Favoritos ("Tus frecuentes"): ejercicios ya estimados por la IA que el
+  // usuario decide "recordar" para reusarlos con un tap. La LISTA ya no vive
+  // aquí sino en la página (FrecuentesEjercicio.svelte, visible sin abrir este
+  // panel); este chat solo ofrece la ☆ de cada resultado y avisa por
+  // onFavoritoGuardado.
   let guardandoFavoritoIdx = $state<number | null>(null);
   let favoritedIdx = $state<Set<number>>(new Set());
-  let usandoFavoritoId = $state<number | null>(null);
-  // Empieza replegada, mismo motivo que en ChatKilocalculator.
-  let favoritosAbiertos = $state(false);
-
-  // Un frecuente se puede arrastrar a una tarjeta de "Muy frecuentes" para
-  // designarlo. La rejilla vive en la página (MuyFrecuentesEjercicio.svelte),
-  // así que aquí solo queda el ORIGEN del arrastre. MIME propio del lado de
-  // ejercicio para que un frecuente de comida no caiga ahí (ni al revés).
-  const MIME_FAVORITO = 'application/x-kcal-favorito-ejercicio';
   let eligiendoIdx = $state<number | null>(null);
-
-  $effect(() => {
-    // En modo elegir-resultado no se usan los frecuentes: ni se piden.
-    if (onElegirResultado) return;
-    (async () => {
-      try {
-        const res = await fetch(`${API_URL}/favoritos-ejercicio`);
-        if (res.ok) favoritos = (await res.json()) as Favorito[];
-      } catch {
-        // Best-effort: si falla, simplemente no se muestran frecuentes.
-      }
-    })();
-  });
 
   // Reactivo (no una llamada suelta desde send()): en CUALQUIER momento que
   // loading pase a true baja al fondo -- ver ChatKilocalculator para el
@@ -372,7 +347,7 @@
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const nuevo = (await res.json()) as Favorito;
-      favoritos = [nuevo, ...favoritos];
+      onFavoritoGuardado?.(nuevo);
       favoritedIdx = new Set(favoritedIdx).add(i);
     } catch (e) {
       saveError =
@@ -384,18 +359,6 @@
     } finally {
       guardandoFavoritoIdx = null;
     }
-  }
-
-  function alIniciarArrastre(e: DragEvent, fav: Favorito) {
-    if (!e.dataTransfer) return;
-    // Los datos van DENTRO del arrastre (no solo el id) porque quien recibe es
-    // otro componente -- la rejilla de Muy frecuentes vive en la página, no
-    // aquí -- y así no necesita esta lista para resolverlo.
-    e.dataTransfer.setData(
-      MIME_FAVORITO,
-      JSON.stringify({ nombre: fav.nombre, kilocalorias: fav.kilocalorias })
-    );
-    e.dataTransfer.effectAllowed = 'copy';
   }
 
   // Modo elegir-resultado: entrega el concepto de la burbuja `i` al padre (el
@@ -415,51 +378,6 @@
             : String(e);
     } finally {
       eligiendoIdx = null;
-    }
-  }
-
-  // Usar un favorito: salta la IA por completo, POST directo a
-  // /ejercicios/chat con las kcal ya guardadas. conversation_id se sintetiza
-  // aquí mismo (no hay conversación real de por medio) — tiene que ser único
-  // porque el back hace upsert por ese campo, y cada tap es una entrada
-  // nueva, no una edición.
-  async function usarFavorito(fav: Favorito) {
-    if (usandoFavoritoId !== null) return;
-    usandoFavoritoId = fav.id;
-    saveError = null;
-    try {
-      const cid = crypto.randomUUID();
-      const res = await fetch(`${API_URL}/ejercicios/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversation_id: cid, fecha, concepto: fav.nombre, kilocalorias: fav.kilocalorias })
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { id: number };
-      onGuardado?.(
-        { id: data.id, conversation_id: cid, concepto: fav.nombre, kilocalorias: fav.kilocalorias ?? 0 },
-        { mantenerAbierto: true }
-      );
-    } catch (e) {
-      saveError =
-        e instanceof TypeError
-          ? `No se pudo conectar con la API en ${API_URL}.`
-          : e instanceof Error
-            ? e.message
-            : String(e);
-    } finally {
-      usandoFavoritoId = null;
-    }
-  }
-
-  async function eliminarFavorito(fav: Favorito) {
-    const anteriores = favoritos;
-    favoritos = favoritos.filter((f) => f.id !== fav.id);
-    try {
-      const res = await fetch(`${API_URL}/favoritos-ejercicio/${fav.id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    } catch {
-      favoritos = anteriores;
     }
   }
 
@@ -506,79 +424,6 @@
   </header>
 
   <div class="log">
-    {#if turns.length === 0 && favoritos.length > 0}
-      <div class="empty favoritos-wrap">
-        <button
-          type="button"
-          class="favoritos-toggle"
-          onclick={() => (favoritosAbiertos = !favoritosAbiertos)}
-          aria-expanded={favoritosAbiertos}
-        >
-          <svg
-            class="favoritos-estrella"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path d="M12 3.5l2.7 5.5 6 .9-4.4 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.4-4.2 6-.9Z" />
-          </svg>
-          Tus frecuentes:
-          <svg
-            class="favoritos-chevron"
-            class:abierto={favoritosAbiertos}
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </button>
-        {#if favoritosAbiertos}
-          <div class="favoritos-list">
-            {#each favoritos as fav (fav.id)}
-              <span
-                class="favorito-chip"
-                class:usando={usandoFavoritoId === fav.id}
-                class:arrastrable={hayMuyFrecuentes}
-                role="group"
-                aria-label={`Frecuente: ${fav.nombre}`}
-                draggable={hayMuyFrecuentes}
-                ondragstart={(e) => alIniciarArrastre(e, fav)}
-                title={hayMuyFrecuentes ? 'Arrástralo a una tarjeta de Muy frecuentes' : undefined}
-              >
-                <button
-                  type="button"
-                  class="favorito-btn"
-                  onclick={() => usarFavorito(fav)}
-                  disabled={usandoFavoritoId !== null}
-                >
-                  {fav.nombre}{fav.kilocalorias != null ? ` · ${fmt(fav.kilocalorias)} kcal` : ''}
-                  {usandoFavoritoId === fav.id ? '…' : ''}
-                </button>
-                <button
-                  type="button"
-                  class="favorito-borrar"
-                  onclick={() => eliminarFavorito(fav)}
-                  disabled={usandoFavoritoId !== null}
-                  aria-label={`Quitar ${fav.nombre} de frecuentes`}
-                  title="Quitar de frecuentes"
-                >
-                  ×
-                </button>
-              </span>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
 
     {#each turns as turn, i (i)}
       {#if turn.role === 'user'}
@@ -793,117 +638,11 @@
     min-height: 120px;
   }
 
-  .empty {
-    color: rgba(15, 23, 42, 0.6);
-    font-size: 0.9rem;
-  }
-
   /* Aviso cuando el resultado no trae nombre, en modo elegir. (Vive aquí y no
      con la rejilla: lo pinta este chat, dentro del modal.) */
   .mf-aviso {
     font-size: 0.78rem;
     color: rgba(15, 23, 42, 0.6);
-  }
-
-  /* El chip se puede arrastrar a una tarjeta de Muy frecuentes (que vive en la
-     página, no aquí). */
-  .favorito-chip.arrastrable {
-    cursor: grab;
-  }
-
-  .favorito-chip.arrastrable:active {
-    cursor: grabbing;
-  }
-
-  .favoritos-wrap {
-    margin-bottom: 0.9rem;
-    padding-bottom: 0.9rem;
-    border-bottom: 1px dashed var(--line);
-  }
-
-  .favoritos-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    background: none;
-    border: none;
-    padding: 0;
-    margin: 0;
-    color: rgba(15, 23, 42, 0.6);
-    font: inherit;
-    font-size: inherit;
-    cursor: pointer;
-  }
-
-  .favoritos-toggle:hover {
-    color: var(--ink);
-  }
-
-  /* Mismo estilo dropdown que .card-chevron en ListadoComidas.svelte:
-     apunta hacia abajo replegada, gira 180° hacia arriba abierta. */
-  .favoritos-chevron {
-    transition: transform 0.18s ease;
-  }
-
-  .favoritos-chevron.abierto {
-    transform: rotate(180deg);
-  }
-
-  .favoritos-list {
-    margin-top: 0.4rem;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-
-  .favorito-chip {
-    display: inline-flex;
-    align-items: stretch;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: #ffffff;
-    overflow: hidden;
-  }
-
-  .favorito-chip.usando {
-    opacity: 0.6;
-  }
-
-  .favorito-btn {
-    background: transparent;
-    border: none;
-    padding: 0.4rem 0.7rem;
-    color: var(--ink);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-
-  .favorito-btn:hover:not(:disabled) {
-    background: var(--volt);
-  }
-
-  .favorito-btn:disabled {
-    cursor: not-allowed;
-  }
-
-  .favorito-borrar {
-    background: transparent;
-    border: none;
-    border-left: 1px solid var(--line);
-    padding: 0.4rem 0.55rem;
-    color: rgba(15, 23, 42, 0.4);
-    cursor: pointer;
-    font-size: 0.9rem;
-    line-height: 1;
-  }
-
-  .favorito-borrar:hover:not(:disabled) {
-    color: #dc2626;
-  }
-
-  .favorito-borrar:disabled {
-    cursor: not-allowed;
   }
 
   .bubble {

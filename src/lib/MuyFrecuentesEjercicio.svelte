@@ -6,7 +6,8 @@
   // era contradictorio.
   //
   // Vacía = abre el modal de creación. Llena = un toque la registra. El lápiz
-  // la reemplaza. Y acepta que le arrastres un frecuente desde el chat.
+  // la reemplaza. Y acepta que le arrastres un chip de "Tus frecuentes"
+  // (FrecuentesEjercicio, justo debajo).
   import { env } from '$env/dynamic/public';
   import { putMuyFrecuenteEjercicio, type MuyFrecuenteEjercicio } from '$lib/muyFrecuentes';
 
@@ -31,7 +32,7 @@
   const API_URL = env.PUBLIC_API_URL ?? '/api';
   const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('es-MX');
 
-  // Mismo MIME que usa el chip de "Tus frecuentes" en ChatEjercicio. Ahora el
+  // Mismo MIME que usa el chip de "Tus frecuentes" (FrecuentesEjercicio). El
   // chip viaja con sus datos dentro (nombre y kcal) en vez de solo su id: así
   // esta rejilla no necesita conocer la lista de frecuentes, que vive en otro
   // componente desde que las tarjetas salieron del chat.
@@ -44,7 +45,7 @@
   let error = $state<string | null>(null);
 
   // dragstart/dragend burbujean hasta window, así que la rejilla se entera de
-  // que empezó un arrastre aunque el chip viva en el panel del chat, y puede
+  // que empezó un arrastre aunque el chip viva en otro componente, y puede
   // marcarse como destino posible sin que los dos componentes se hablen.
   function alDragStartGlobal(e: DragEvent) {
     if (e.dataTransfer?.types.includes(MIME_FAVORITO)) arrastrandoFavorito = true;

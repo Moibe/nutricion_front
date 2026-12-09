@@ -13,6 +13,7 @@
   import { env } from '$env/dynamic/public';
   import { page } from '$app/state';
   import ChatEjercicio from '$lib/ChatEjercicio.svelte';
+  import FrecuentesEjercicio from '$lib/FrecuentesEjercicio.svelte';
   import MuyFrecuenteEjercicioModal from '$lib/MuyFrecuenteEjercicioModal.svelte';
   import MuyFrecuentesEjercicio from '$lib/MuyFrecuentesEjercicio.svelte';
   import { slotsDesde, type MuyFrecuenteEjercicio } from '$lib/muyFrecuentes';
@@ -177,6 +178,37 @@
     })();
   });
 
+  // "Tus frecuentes": los ejercicios guardados con la ☆. La lista vive aquí
+  // (no en el chat, donde antes solo se veía con el panel de IA abierto)
+  // porque la llenan dos lados -- la ☆ de cada entrada y la del chat -- y la
+  // muestra FrecuentesEjercicio. null = la API aún no responde.
+  type Favorito = { id: number; nombre: string; kilocalorias: number | null };
+  let favoritos = $state<Favorito[] | null>(null);
+
+  $effect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_URL}/favoritos-ejercicio`);
+        if (res.ok) favoritos = (await res.json()) as Favorito[];
+      } catch {
+        // Best-effort: sin frecuentes, el resto de la pantalla sigue igual.
+      }
+    })();
+  });
+
+  function agregarFavorito(fav: Favorito) {
+    favoritos = [fav, ...(favoritos ?? []).filter((f) => f.id !== fav.id)];
+  }
+
+  // ¿Esta entrada ya está en frecuentes? (mismo nombre y kcal) -- así la ☆ sale
+  // llena también en días posteriores, y no se guarda el mismo dos veces.
+  function esFrecuente(e: Entrada): boolean {
+    return (
+      favoritoGuardadoIds.has(e.id) ||
+      (favoritos ?? []).some((f) => f.nombre === e.concepto && f.kilocalorias === e.kilocalorias)
+    );
+  }
+
   function onMuyFrecuenteGuardado(mf: MuyFrecuenteEjercicio) {
     if (muyFrecuentes) {
       muyFrecuentes = muyFrecuentes.map((actual, i) => (i === mf.slot ? mf : actual));
@@ -294,7 +326,7 @@
   // Guardar como frecuente una entrada YA guardada (sin pasar por el chat) --
   // mismo botón/idea que guardarConsumoComoFavorito en ListadoComidas.svelte.
   async function guardarEntradaComoFavorito(e: Entrada) {
-    if (guardandoFavoritoId !== null || favoritoGuardadoIds.has(e.id)) return;
+    if (guardandoFavoritoId !== null || esFrecuente(e)) return;
     guardandoFavoritoId = e.id;
     errorAccion = null;
     try {
@@ -304,6 +336,7 @@
         body: JSON.stringify({ nombre: e.concepto, kilocalorias: e.kilocalorias })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      agregarFavorito((await res.json()) as Favorito);
       favoritoGuardadoIds = new Set(favoritoGuardadoIds).add(e.id);
     } catch {
       errorAccion = 'No se pudo guardar como frecuente.';
@@ -407,6 +440,13 @@
       onMuyFrecuenteGuardado={onMuyFrecuenteGuardado}
     />
 
+    <FrecuentesEjercicio
+      bind:favoritos
+      fecha={fechaObjetivo}
+      arrastrable={muyFrecuentes !== null}
+      onUsado={(g) => onGuardadoChat(g, { mantenerAbierto: true })}
+    />
+
     <button type="button" class="toggle-hint" onclick={alternarChat}>
       {chatAbierto ? '− Cerrar' : '+ Preguntarle a la IA'}
     </button>
@@ -418,8 +458,8 @@
           mostrarTitulo={false}
           {contextoHermanos}
           {pesoKg}
-          hayMuyFrecuentes={muyFrecuentes !== null}
           onGuardado={onGuardadoChat}
+          onFavoritoGuardado={agregarFavorito}
         />
       </div>
     {/if}
@@ -440,17 +480,17 @@
                 <button
                   type="button"
                   class="icon-btn fav-entrada-btn"
-                  class:activo={favoritoGuardadoIds.has(e.id)}
+                  class:activo={esFrecuente(e)}
                   onclick={() => guardarEntradaComoFavorito(e)}
-                  disabled={guardandoFavoritoId !== null || favoritoGuardadoIds.has(e.id)}
-                  aria-label={favoritoGuardadoIds.has(e.id) ? 'Ya guardado como frecuente' : 'Guardar como frecuente'}
-                  title={favoritoGuardadoIds.has(e.id) ? 'Ya guardado como frecuente' : 'Guardar como frecuente'}
+                  disabled={guardandoFavoritoId !== null || esFrecuente(e)}
+                  aria-label={esFrecuente(e) ? 'Ya guardado como frecuente' : 'Guardar como frecuente'}
+                  title={esFrecuente(e) ? 'Ya guardado como frecuente' : 'Guardar como frecuente'}
                 >
                   <svg
                     width="14"
                     height="14"
                     viewBox="0 0 24 24"
-                    fill={favoritoGuardadoIds.has(e.id) ? 'currentColor' : 'none'}
+                    fill={esFrecuente(e) ? 'currentColor' : 'none'}
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
@@ -514,6 +554,7 @@
                   preResultado={{ concepto: e.concepto, kilocalorias: e.kilocalorias }}
                   {pesoKg}
                   onGuardado={onGuardadoChat}
+                  onFavoritoGuardado={agregarFavorito}
                 />
               </div>
             {/if}
