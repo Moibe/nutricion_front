@@ -7,6 +7,7 @@
   import { env } from '$env/dynamic/public';
   import { onMount } from 'svelte';
   import GraficaPeso from '$lib/GraficaPeso.svelte';
+  import MoverComidas from '$lib/MoverComidas.svelte';
 
   const API_URL = env.PUBLIC_API_URL ?? '/api';
 
@@ -224,6 +225,8 @@
           deltaPesoSiguiente: siguiente.delta,
           fechaPesoSiguientePrevio: siguiente.fechaPrevio,
           kcalBasal,
+          // Distinto de kcalComidas > 0: "No comí nada" también es algo capturado.
+          hayComidas: kcalComidasPorDia.has(fecha),
           kcalComidas,
           kcalEjercicio,
           total
@@ -355,6 +358,25 @@
 
   // Igual que en la columna Fecha de la tabla ("Vie 6 nov 2026").
   const etiquetaFecha = (f: string) => `${diaSemana(f).corto} ${formatoFecha(f)}`;
+
+  // --- Pasar comidas de un día a otro ---------------------------------------
+  let moverComidas = $state<MoverComidas | null>(null);
+
+  // Tras mover (o deshacer) solo cambian las comidas: se vuelven a pedir sin
+  // pasar por `cargando`, que desmontaría la tabla y la gráfica.
+  async function recargarComidas() {
+    const d = desde;
+    const h = hasta;
+    try {
+      const res = await fetch(`${API_URL}/comidas?desde=${d}&hasta=${h}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const nuevas = (await res.json()) as Comida[];
+      // Si mientras tanto se cambió de mes, esto ya no es lo que está en pantalla.
+      if (d === desde && h === hasta) comidasRaw = nuevas;
+    } catch {
+      error = 'Las comidas sí se pasaron, pero no se pudo actualizar la tabla. Recarga la página.';
+    }
+  }
 
   // Perfil es un singleton (no depende del mes en pantalla) — se carga una
   // sola vez, aparte del efecto que sí se repite cada vez que cambias de mes.
@@ -517,6 +539,21 @@
                 {/if}
               </td>
               <td class="col-comidas">
+                {#if f.hayComidas}
+                  <button
+                    type="button"
+                    class="mover-btn"
+                    onclick={() => moverComidas?.abrir(f.fecha)}
+                    title="Pasar estas comidas a otro día"
+                    aria-label="Pasar las comidas del {dia.largo} {formatoFecha(f.fecha)} a otro día"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 11V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h6" />
+                      <path d="M16 2v4M8 2v4M3 10h18" />
+                      <path d="M14 17h7M18 14l3 3-3 3" />
+                    </svg>
+                  </button>
+                {/if}
                 <a class="celda-link" href="/hoy?fecha={f.fecha}" title="Ver/editar las comidas de este día">{fmt(f.kcalComidas)}</a>
               </td>
               <td class="col-ejercicio">
@@ -556,6 +593,8 @@
       </table>
     </div>
   {/if}
+
+  <MoverComidas bind:this={moverComidas} onCambio={recargarComidas} />
 </section>
 
 <style>
@@ -839,6 +878,47 @@
     text-decoration: underline;
   }
 
+  /* "Pasar a otro día": en el hueco a la izquierda de la cifra, fuera del flujo
+     para no ensanchar la columna (la tabla cabe justa). Tenue en reposo, para
+     no llenar la tabla de iconos; se enciende al pasar por el renglón. */
+  .col-comidas {
+    position: relative;
+  }
+
+  .mover-btn {
+    position: absolute;
+    left: 0.35rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink);
+    opacity: 0.35;
+    cursor: pointer;
+    transition: opacity 0.15s ease, background 0.15s ease;
+  }
+
+  tr:hover .mover-btn,
+  .mover-btn:focus-visible {
+    opacity: 1;
+  }
+
+  .mover-btn:hover {
+    background: var(--volt);
+  }
+
+  .mover-btn:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+  }
+
   /* Mismo breakpoint que Sidebar/TopNav/layout. Abajo de 768px la tabla
      tiene que meter seis columnas en ~390px, así que: fecha en d/m,
      encabezados sin unidad — el "(kcal)" se repetía en cuatro de las seis y
@@ -851,6 +931,12 @@
 
     .compacto {
       display: inline;
+    }
+
+    /* Aquí la columna mide lo que su cifra: no hay dónde poner el icono. El
+       mismo botón está en Alimentación, a un toque desde la cifra. */
+    .mover-btn {
+      display: none;
     }
 
     .tabla-registro th,

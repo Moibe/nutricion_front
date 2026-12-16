@@ -21,6 +21,7 @@
   import { tick } from 'svelte';
   import { env } from '$env/dynamic/public';
   import ChatKilocalculator from '$lib/ChatKilocalculator.svelte';
+  import MoverComidas from '$lib/MoverComidas.svelte';
   import MuyFrecuenteModal from '$lib/MuyFrecuenteModal.svelte';
   import { slotsDesde, SLOTS_MUY_FRECUENTES, type MuyFrecuente } from '$lib/muyFrecuentes';
 
@@ -392,6 +393,26 @@
         return c;
       });
       if (revertido) errorAccion = 'No se pudo actualizar la fecha.';
+    }
+  }
+
+  // "Pasar a otro día" (varias comidas de un jalón, también desde hoy).
+  let moverComidas = $state<MoverComidas | null>(null);
+
+  async function recargarComidas() {
+    try {
+      const res = await fetch(`${API_URL}/comidas`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const nuevas = (await res.json()) as Comida[];
+      // La API omite las comidas sin consumos: se conservan las que ya estaban
+      // vacías aquí (recién creadas, con el chat abierto a medias).
+      comidas = [...nuevas, ...comidas.filter((c) => c.consumos.length === 0 && !nuevas.some((n) => n.id === c.id))];
+      if (editandoConsumo && !comidas.some((c) => c.id === expandedId && c.consumos.some((x) => x.id === editandoConsumo?.id))) {
+        editandoConsumo = null;
+        expandedId = null;
+      }
+    } catch {
+      errorAccion = 'Las comidas sí se pasaron, pero no se pudo actualizar la lista. Recarga la página.';
     }
   }
 
@@ -801,6 +822,17 @@
     </div>
   {/if}
 
+  {#if diaActual && !cargando && !error && comidasVisibles.some((c) => c.consumos.length > 0)}
+    <button type="button" class="mover-dia" onclick={() => moverComidas?.abrir(diaActual)}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 11V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h6" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+        <path d="M14 17h7M18 14l3 3-3 3" />
+      </svg>
+      Pasar comidas a otro día
+    </button>
+  {/if}
+
   {#if cargando}
     <p class="estado">Cargando…</p>
   {:else if error}
@@ -1102,6 +1134,8 @@
     </div>
   {/if}
 
+  <MoverComidas bind:this={moverComidas} onCambio={recargarComidas} />
+
   {#if slotModalMuyFrecuente !== null}
     <MuyFrecuenteModal
       slot={slotModalMuyFrecuente}
@@ -1280,6 +1314,30 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+
+  /* Acción ocasional: discreta, pegada al total del día (que es a quien
+     corrige) y no a las tarjetas. */
+  .mover-dia {
+    align-self: flex-end;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: -0.5rem;
+    padding: 0.35rem 0.6rem;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .mover-dia:hover {
+    background: var(--volt);
+    color: var(--volt-ink);
   }
 
   .card {
