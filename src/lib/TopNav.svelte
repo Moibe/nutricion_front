@@ -197,14 +197,13 @@
      el drawer y el menú entero queda detrás de la hamburguesa, así que el
      destino más usado necesita estar a la vista. En desktop no aparece — el
      sidebar ya lo lista y sería un duplicado.
-     Centrado de verdad (absolute + translate) en vez de por flex: los grupos
-     de los lados no miden lo mismo, así que en flujo quedaría descentrado. */
+     Va en la fila, centrado en el hueco entre la marca y los íconos. Antes
+     estaba centrado en la barra con position:absolute, y como así no ocupa
+     lugar, terminaba encima del calendario en cuanto había un ícono más. */
   .totales-link {
     display: none;
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
+    flex-shrink: 0;
+    margin: 0 auto;
     align-items: center;
     padding: 0.4rem 0.8rem;
     background: #ffffff;
@@ -236,10 +235,14 @@
     .totales-link {
       display: inline-flex;
     }
+
+    /* El hueco ya lo reparten los márgenes de "Totales". */
+    .spacer {
+      display: none;
+    }
   }
 
-  /* Abajo de 480px el link centrado ya no cabe junto al wordmark: en un
-     iPhone "Totales" se encimaba con "Kcal". Se deja solo la flama (sigue
+  /* Abajo de 480px "Totales" ya no cabe junto al wordmark. Se deja solo la flama (sigue
      siendo el link a inicio) — el nombre de la app no se pierde, está en la
      pestaña y en el drawer. */
   @media (max-width: 480px) {
@@ -248,9 +251,13 @@
     }
   }
 
-  /* Muy angosto (SE y similares): además hay que apretar el link para no
-     tocar el botón de calendario. */
-  @media (max-width: 360px) {
+  /* Muy angosto: además hay que apretar la barra y el link para que quepan
+     los cinco botones. */
+  @media (max-width: 374px) {
+    .topnav {
+      padding: 0 0.75rem;
+    }
+
     .totales-link {
       padding: 0.35rem 0.55rem;
       font-size: 0.8rem;
