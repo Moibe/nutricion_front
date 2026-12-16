@@ -1,13 +1,12 @@
 <script lang="ts">
-  // "Estas comidas eran de otro día": pasa comidas completas, o solo algunos de
-  // sus platillos, de un día a otro. Pensado para resolverse en dos clics: al
-  // abrir ya viene TODO marcado y el día ANTERIOR elegido, que es el caso
-  // típico (capturar hoy lo que se comió ayer). Lo usan Registro Diario y
-  // Alimentación.
+  // "Estas comidas eran de otro día": pasa TODAS las comidas de un día a otro.
+  // Pensado para resolverse en dos clics: al abrir ya viene elegido el día
+  // ANTERIOR, que es el caso típico (capturar hoy lo que se comió ayer). Lo usan
+  // Registro Diario y Alimentación.
   //
-  // Cada platillo llega a su misma comida (Desayuno a Desayuno) y, si el otro
-  // día ya la tiene, se junta con lo que haya -- eso lo resuelve la API
-  // (POST /consumos/mover), que además mueve todo o nada.
+  // A propósito no se escoge qué pasar ni se juntan comidas (decisión del
+  // usuario): va el día completo, y si el otro día ya tiene Cena quedan dos,
+  // cada una con lo suyo. Lo mueve la API (POST /consumos/mover), todo o nada.
   //
   // Se usa con bind:this y abrir(fecha). Trae sus propios datos en vez de pedir
   // que se los pasen: el día destino puede ser de otro mes, que quien lo usa no
@@ -60,7 +59,6 @@
   let destino = $state('');
   // Comidas por día, conforme se van pidiendo ('error' = no se pudo cargar).
   let dias = $state<Record<string, Comida[] | 'error'>>({});
-  let elegidos = $state<Set<number>>(new Set());
   let moviendo = $state(false);
   let error = $state<string | null>(null);
   // Cada apertura invalida las respuestas que sigan en camino de la anterior.
@@ -71,24 +69,19 @@
     return e instanceof Error ? e.message : String(e);
   }
 
-  export async function abrir(fecha: string) {
-    const yo = ++apertura;
+  export function abrir(fecha: string) {
+    apertura++;
     hoyISO = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
     origen = fecha;
     destino = sumarDias(fecha, -1);
     dias = {};
-    elegidos = new Set();
     error = null;
     aviso = null;
     if (!dialogEl?.open) dialogEl?.showModal();
     // Sin esto el foco cae en la X.
     dialogEl?.focus();
     void cargarDia(destino);
-    await cargarDia(fecha);
-    const propias = dias[fecha];
-    if (yo === apertura && Array.isArray(propias)) {
-      elegidos = new Set(propias.flatMap((c) => c.consumos.map((x) => x.id)));
-    }
+    void cargarDia(fecha);
   }
 
   async function cargarDia(fecha: string) {
@@ -118,33 +111,19 @@
   const delOrigen = $derived(origen ? dias[origen] : undefined);
   const comidas = $derived(Array.isArray(delOrigen) ? delOrigen : []);
   const consumos = $derived(comidas.flatMap((c) => c.consumos));
-  const seleccion = $derived(consumos.filter((x) => elegidos.has(x.id)));
-  const todoElegido = $derived(consumos.length > 0 && seleccion.length === consumos.length);
-
   const kcalOrigen = $derived(kcalDe(consumos));
-  const kcalSeleccion = $derived(kcalDe(seleccion));
 
   const delDestino = $derived(destino ? dias[destino] : undefined);
   const kcalDestino = $derived(Array.isArray(delDestino) ? kcalDe(delDestino.flatMap((c) => c.consumos)) : null);
-  // Comidas que el destino ya tiene y que van a recibir algo.
-  const seJuntan = $derived.by(() => {
+  // Comidas que el destino ya tiene: van a quedar repetidas, y eso se avisa.
+  const repetidas = $derived.by(() => {
     if (!Array.isArray(delDestino)) return [];
     const alla = new Set(delDestino.map(etiqueta));
-    const llegan = comidas.filter((c) => c.consumos.some((x) => elegidos.has(x.id))).map(etiqueta);
-    return [...new Set(llegan)].filter((e) => alla.has(e));
+    return [...new Set(comidas.map(etiqueta))].filter((e) => alla.has(e));
   });
 
   const destinoValido = $derived(destino !== '' && destino !== origen && destino <= hoyISO);
-  const puedeMover = $derived(destinoValido && seleccion.length > 0 && !moviendo);
-
-  function marcar(ids: number[], valor: boolean) {
-    const nuevo = new Set(elegidos);
-    for (const id of ids) {
-      if (valor) nuevo.add(id);
-      else nuevo.delete(id);
-    }
-    elegidos = nuevo;
-  }
+  const puedeMover = $derived(destinoValido && consumos.length > 0 && !moviendo);
 
   // --- Mover y deshacer -----------------------------------------------------
   async function pedirMovimiento(ids: number[], fecha: string) {
@@ -175,10 +154,10 @@
 
   async function mover() {
     if (!puedeMover || !origen) return;
-    const ids = seleccion.map((x) => x.id);
+    const ids = consumos.map((x) => x.id);
     const desde = origen;
     const hacia = destino;
-    const kcal = kcalSeleccion;
+    const kcal = kcalOrigen;
     const yo = apertura;
     moviendo = true;
     error = null;
@@ -231,16 +210,7 @@
 
     <div class="cuerpo">
       <div class="bloque">
-        <div class="bloque-head">
-          <h3>Qué pasar</h3>
-          {#if consumos.length > 1}
-            <button
-              type="button"
-              class="liga"
-              onclick={() => marcar(consumos.map((x) => x.id), !todoElegido)}
-            >{todoElegido ? 'Quitar todo' : 'Marcar todo'}</button>
-          {/if}
-        </div>
+        <h3>Qué se pasa</h3>
         {#if delOrigen === undefined}
           <p class="estado">Cargando…</p>
         {:else if delOrigen === 'error'}
@@ -253,31 +223,16 @@
         {:else}
           <ul class="comidas">
             {#each comidas as c (c.id)}
-              {@const ids = c.consumos.map((x) => x.id)}
-              {@const marcados = ids.filter((id) => elegidos.has(id)).length}
               <li>
-                <label class="fila comida">
-                  <input
-                    type="checkbox"
-                    checked={marcados === ids.length}
-                    indeterminate={marcados > 0 && marcados < ids.length}
-                    onchange={(e) => marcar(ids, e.currentTarget.checked)}
-                  />
+                <div class="fila comida">
                   <span class="nombre">{etiqueta(c)}</span>
                   <span class="kcal">{fmt(kcalDe(c.consumos))} kcal</span>
-                </label>
+                </div>
                 <ul>
                   {#each c.consumos as x (x.id)}
-                    <li>
-                      <label class="fila platillo">
-                        <input
-                          type="checkbox"
-                          checked={elegidos.has(x.id)}
-                          onchange={(e) => marcar([x.id], e.currentTarget.checked)}
-                        />
-                        <span class="nombre">{x.platillo ?? 'Sin nombre'}</span>
-                        <span class="kcal">{fmt(x.kilocalorias ?? 0)}</span>
-                      </label>
+                    <li class="fila platillo">
+                      <span class="nombre">{x.platillo ?? 'Sin nombre'}</span>
+                      <span class="kcal">{fmt(x.kilocalorias ?? 0)}</span>
                     </li>
                   {/each}
                 </ul>
@@ -318,27 +273,27 @@
     </div>
 
     <footer class="pie">
-      {#if destinoValido && seleccion.length > 0}
+      {#if destinoValido && consumos.length > 0}
         <!-- Cómo quedan los dos días, para confirmar de un vistazo antes de mover. -->
         <dl class="cuentas">
           <div>
             <dt>{nombreDia(origen, true)}</dt>
-            <dd>{fmt(kcalOrigen)} → <strong>{fmt(kcalOrigen - kcalSeleccion)} kcal</strong></dd>
+            <dd>{fmt(kcalOrigen)} → <strong>0 kcal</strong></dd>
           </div>
           <div>
             <dt>{nombreDia(destino, true)}</dt>
             <dd>
               {#if kcalDestino !== null}
-                {fmt(kcalDestino)} → <strong>{fmt(kcalDestino + kcalSeleccion)} kcal</strong>
+                {fmt(kcalDestino)} → <strong>{fmt(kcalDestino + kcalOrigen)} kcal</strong>
               {:else}
-                <strong>+{fmt(kcalSeleccion)} kcal</strong>
+                <strong>+{fmt(kcalOrigen)} kcal</strong>
               {/if}
             </dd>
           </div>
         </dl>
-        {#if seJuntan.length > 0}
+        {#if repetidas.length > 0}
           <p class="nota">
-            El {nombreDia(destino)} ya tiene {seJuntan.join(', ')}: se junta con lo que hay.
+            El {nombreDia(destino)} ya tiene {repetidas.join(', ')}: no se juntan, quedan por separado.
           </p>
         {/if}
       {/if}
@@ -468,13 +423,6 @@
     gap: 0.5rem;
   }
 
-  .bloque-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-
   .liga {
     padding: 0;
     border: none;
@@ -510,17 +458,7 @@
     display: flex;
     align-items: flex-start;
     gap: 0.6rem;
-    padding: 0.3rem 0;
-    cursor: pointer;
-  }
-
-  .fila input {
-    flex-shrink: 0;
-    width: 17px;
-    height: 17px;
-    margin: 0.1rem 0 0;
-    accent-color: var(--ink);
-    cursor: pointer;
+    padding: 0.15rem 0;
   }
 
   .nombre {
@@ -540,7 +478,6 @@
   }
 
   .platillo {
-    padding-left: 1.6rem;
     font-size: 0.85rem;
     line-height: 1.35;
     color: var(--ink-soft);
@@ -759,11 +696,6 @@
     .pie {
       padding-left: 1rem;
       padding-right: 1rem;
-    }
-
-    .fila {
-      padding-top: 0.42rem;
-      padding-bottom: 0.42rem;
     }
   }
 </style>

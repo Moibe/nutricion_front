@@ -539,6 +539,7 @@
                 {/if}
               </td>
               <td class="col-comidas">
+                <a class="celda-link" href="/hoy?fecha={f.fecha}" title="Ver/editar las comidas de este día">{fmt(f.kcalComidas)}</a>
                 {#if f.hayComidas}
                   <button
                     type="button"
@@ -554,7 +555,6 @@
                     </svg>
                   </button>
                 {/if}
-                <a class="celda-link" href="/hoy?fecha={f.fecha}" title="Ver/editar las comidas de este día">{fmt(f.kcalComidas)}</a>
               </td>
               <td class="col-ejercicio">
                 <a class="celda-link" href="/ejercicio?fecha={f.fecha}" title="Ver/editar el ejercicio de este día">{fmt(f.kcalEjercicio)}</a>
@@ -933,15 +933,53 @@
       display: inline;
     }
 
-    /* Aquí la columna mide lo que su cifra: no hay dónde poner el icono. El
-       mismo botón está en Alimentación, a un toque desde la cifra. */
+    /* Aquí la columna mide lo que su cifra y al lado no cabe el icono: va
+       DEBAJO, del ancho de la celda para que el dedo le atine. Sin renglón que
+       iluminar al pasar el mouse, se deja más marcado. */
+    .col-comidas .celda-link {
+      display: block;
+    }
+
+    .col-comidas:has(.mover-btn) {
+      padding-bottom: 0;
+    }
+
     .mover-btn {
-      display: none;
+      position: static;
+      transform: none;
+      width: 100%;
+      justify-content: flex-end;
+      opacity: 0.7;
+    }
+
+    /* El cambio de peso va APILADO bajo la cifra, como el día sobre la fecha:
+       en línea, las dos columnas de peso pedían ~60px de más y la tabla se
+       salía de la pantalla. */
+    .delta-peso,
+    .delta-igual {
+      display: block;
+      margin: 0.1rem 0 0;
+    }
+
+    .delta-peso {
+      font-size: 0.5rem;
+    }
+
+    .delta-cifra,
+    .delta-igual {
+      font-size: 0.64rem;
+      line-height: 1;
     }
 
     .tabla-registro th,
     .tabla-registro td {
       padding: 0.5rem 0.25rem;
+    }
+
+    /* Las cifras de un renglón, a la misma altura aunque unas lleven algo
+       debajo (el cambio de peso, el icono de pasar comidas). */
+    .tabla-registro td {
+      vertical-align: top;
     }
 
     /* Con seis columnas, el ancho real disponible en un iPhone (~322px, ya
@@ -982,6 +1020,31 @@
     .dia-sem {
       font-size: 0.56rem;
       line-height: 1;
+    }
+  }
+
+  /* Teléfonos: las líneas entre columnas ya separan las cifras, así que el
+     relleno lateral puede ser mínimo. Aguanta un mes de cifras largas
+     ("2,345.5", "112.9") sin que la tabla se salga de la pantalla. */
+  @media (max-width: 430px) {
+    .tabla-registro th,
+    .tabla-registro td {
+      padding-left: 0.14rem;
+      padding-right: 0.14rem;
+    }
+
+    .tabla-registro thead th {
+      letter-spacing: 0;
+    }
+  }
+
+  @media (max-width: 380px) {
+    .tabla-registro {
+      font-size: 0.7rem;
+    }
+
+    .tabla-registro thead th {
+      font-size: 0.55rem;
     }
   }
 
