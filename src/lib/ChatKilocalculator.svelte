@@ -335,6 +335,18 @@
     return null;
   }
 
+  // Al terminar de calcular, el cursor regresa al campo para seguir escribiendo:
+  // mientras calculaba estuvo deshabilitado y el navegador le quitó el foco.
+  // Solo si el foco no se fue a otra parte mientras tanto (un clic en otro
+  // lado manda), y solo con mouse: en el celular abriría el teclado encima de
+  // la respuesta recién llegada.
+  async function regresarFoco() {
+    await tick();
+    const activo = document.activeElement;
+    const libre = !activo || activo === document.body || (composerEl?.contains(activo) ?? false);
+    if (libre && matchMedia('(pointer: fine)').matches) inputEl?.focus({ preventScroll: true });
+  }
+
   async function send() {
     const mensaje = input.trim();
     const imagen = imagenBase64;
@@ -396,6 +408,7 @@
       // final, o (si hubo error) el mensaje del usuario que quedó sin
       // respuesta.
       void scrollAlFondo();
+      void regresarFoco();
     }
   }
 
