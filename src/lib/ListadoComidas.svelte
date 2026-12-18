@@ -437,7 +437,15 @@
     return nombres.length > 0 ? nombres.join('\n') : null;
   }
 
+  // Tras guardar un consumo la comida se queda abierta con un chat NUEVO para
+  // el siguiente: `versionChat` lo vuelve a montar desde cero (ver el #key) y
+  // `enfocarChatDe` le pide poner el cursor en el campo. Cualquier otra forma
+  // de abrir o cambiar de comida apaga eso último.
+  let versionChat = $state(0);
+  let enfocarChatDe = $state<number | null>(null);
+
   function toggleExpand(id: number) {
+    enfocarChatDe = null;
     if (expandedId === id && !editandoConsumo) {
       expandedId = null;
     } else {
@@ -472,6 +480,7 @@
   }
 
   function editarViaIA(comidaId: number, x: Consumo) {
+    enfocarChatDe = null;
     // Empezar a editar cancela una confirmación de borrado pendiente.
     confirmandoEliminar = null;
     if (expandedId === comidaId && editandoConsumo?.id === x.id) {
@@ -540,21 +549,24 @@
   // si el id ya estaba en la lista, lo reemplaza (fue una edición); si no,
   // lo agrega. El conversation_id se conserva del original para poder
   // reabrirlo de nuevo después.
-  // mantenerAbierto (lo manda usarFavorito, vía ChatKilocalculator): agregar
-  // un frecuente es una acción rápida que se espera repetir varias veces
-  // seguidas (2 cafés, etc.) -- replegar la tarjeta en cada una obligaría a
-  // reabrirla a mano para la siguiente, así que en ese caso NO se cierra.
+  // La comida NO se cierra (pedido del usuario: casi siempre se le agrega otro
+  // consumo enseguida). Opciones, ver onGuardado en ChatKilocalculator:
+  // mantenerAbierto = el chat se queda como está; cerrar = "No comí nada".
   function onConsumoGuardado(
     comidaId: number,
-    resultado: Omit<Consumo, 'conversation_id'>,
-    opciones?: { mantenerAbierto?: boolean }
+    resultado: Omit<Consumo, 'conversation_id'> & { conversation_id?: string },
+    opciones?: { mantenerAbierto?: boolean; cerrar?: boolean }
   ) {
     comidas = comidas.map((c) => {
       if (c.id !== comidaId) return c;
       const existente = c.consumos.find((x) => x.id === resultado.id);
+      // La conversación que trae el guardado manda: un consumo recién agregado
+      // no tiene otra, y sin ella "Editar con el asistente" (antes de recargar)
+      // abría una conversación nueva y guardaba un consumo duplicado.
       const actualizado: Consumo = {
         ...resultado,
-        conversation_id: existente?.conversation_id ?? editandoConsumo?.conversation_id ?? ''
+        conversation_id:
+          resultado.conversation_id || existente?.conversation_id || editandoConsumo?.conversation_id || ''
       };
       const consumos = existente
         ? c.consumos.map((x) => (x.id === resultado.id ? actualizado : x))
@@ -562,8 +574,16 @@
       return { ...c, consumos };
     });
     if (opciones?.mantenerAbierto) return;
-    expandedId = null;
     editandoConsumo = null;
+    if (opciones?.cerrar) {
+      expandedId = null;
+      return;
+    }
+    // Guardado desde la IA (nuevo o edición): sigue abierta, con un chat en
+    // blanco y el cursor listo para el siguiente consumo.
+    expandedId = comidaId;
+    enfocarChatDe = comidaId;
+    versionChat++;
   }
 
   $effect(() => {
@@ -1116,16 +1136,19 @@
 
           {#if c.id === expandedId && !editandoConsumo}
             <div class="consumo-panel">
-              <ChatKilocalculator
-                comidaId={c.id}
-                mostrarTitulo={false}
-                contextoHermanos={resumenHermanos(c)}
-                tieneConsumos={c.consumos.length > 0}
-                {muyFrecuentes}
-                onAbrirMuyFrecuente={(slot) => (slotModalMuyFrecuente = slot)}
-                onMuyFrecuenteGuardado={onMuyFrecuenteGuardado}
-                onGuardado={(r, opciones) => onConsumoGuardado(c.id, r, opciones)}
-              />
+              {#key versionChat}
+                <ChatKilocalculator
+                  comidaId={c.id}
+                  mostrarTitulo={false}
+                  contextoHermanos={resumenHermanos(c)}
+                  tieneConsumos={c.consumos.length > 0}
+                  {muyFrecuentes}
+                  enfocar={enfocarChatDe === c.id}
+                  onAbrirMuyFrecuente={(slot) => (slotModalMuyFrecuente = slot)}
+                  onMuyFrecuenteGuardado={onMuyFrecuenteGuardado}
+                  onGuardado={(r, opciones) => onConsumoGuardado(c.id, r, opciones)}
+                />
+              {/key}
             </div>
           {/if}
           {/if}

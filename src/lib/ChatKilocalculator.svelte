@@ -16,7 +16,7 @@
   //   precarga como si fuera el último turno ya respondido, y al seguir
   //   chateando + Guardar, el back hace upsert por conversation_id — así que
   //   ACTUALIZA esa fila en vez de crear una nueva.
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { env } from '$env/dynamic/public';
   import BotonAdjuntarImagen from '$lib/BotonAdjuntarImagen.svelte';
   import { putMuyFrecuente, type MuyFrecuente } from '$lib/muyFrecuentes';
@@ -51,21 +51,30 @@
     onAbrirMuyFrecuente,
     onMuyFrecuenteGuardado,
     onElegirResultado,
-    etiquetaElegir = 'Guardar'
+    etiquetaElegir = 'Guardar',
+    enfocar = false
   }: {
     comidaId?: number | null;
     mostrarTitulo?: boolean;
-    // Se llama tras un guardado exitoso — el padre lo usa (p.ej. en
-    // /hoy) para mostrar el resultado en la tarjeta, y por default también
-    // para cerrar el panel. mantenerAbierto=true (solo lo manda
-    // usarFavorito) le pide NO cerrarlo: agregar un frecuente es una acción
-    // rápida que se espera repetir varias veces seguidas (2 cafés, etc.),
-    // así que replegar la tarjeta en cada una sería un paso extra de más.
-    onGuardado?: (resultado: ResultadoGuardado, opciones?: { mantenerAbierto?: boolean }) => void;
+    // Se llama tras un guardado exitoso — el padre lo usa (p.ej. en /hoy)
+    // para mostrar el resultado en la tarjeta. La comida sigue abierta para
+    // agregarle más (decisión del usuario), y el padre le pone un chat nuevo:
+    // seguir en esta conversación pisaría lo recién guardado, porque el back
+    // hace upsert por conversation_id. mantenerAbierto=true (frecuentes,
+    // muy frecuentes, captura manual): esos no usan la conversación, así que
+    // el chat se queda tal cual. cerrar=true (solo "No comí nada"): ahí no
+    // hay nada más que agregar y la tarjeta se repliega.
+    onGuardado?: (
+      resultado: ResultadoGuardado,
+      opciones?: { mantenerAbierto?: boolean; cerrar?: boolean }
+    ) => void;
     // Para reabrir la conversación de un consumo ya guardado en vez de
     // empezar una nueva.
     preConversationId?: string | null;
     preResultado?: PreResultado | null;
+    // Pone el cursor en el campo al montarse (lo usa /hoy tras guardar, para
+    // escribir el siguiente consumo de corrido).
+    enfocar?: boolean;
     // Resumen recortado (solo nombres) de los OTROS consumos ya guardados en
     // esta misma comida — para una conversación NUEVA (no edición), así el
     // usuario puede aludir a uno anterior ("del tamaño de las gotitas de
@@ -347,6 +356,12 @@
     if (libre && matchMedia('(pointer: fine)').matches) inputEl?.focus({ preventScroll: true });
   }
 
+  // Solo con mouse, por lo mismo que regresarFoco: en el celular abriría el
+  // teclado encima de la tarjeta.
+  onMount(() => {
+    if (enfocar && matchMedia('(pointer: fine)').matches) inputEl?.focus({ preventScroll: true });
+  });
+
   async function send() {
     const mensaje = input.trim();
     const imagen = imagenBase64;
@@ -520,17 +535,20 @@
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { id: number };
-      // Sin mantenerAbierto: registrar "Nada" cierra el tema de esa comida,
-      // así que el panel se cierra y la tarjeta se repliega como al guardar.
-      onGuardado?.({
-        id: data.id,
-        conversation_id: cid,
-        platillo: 'Nada',
-        kilocalorias: 0,
-        proteinas: 0,
-        carbohidratos: 0,
-        grasas: 0
-      });
+      // Registrar "Nada" cierra el tema de esa comida: el panel se cierra y
+      // la tarjeta se repliega.
+      onGuardado?.(
+        {
+          id: data.id,
+          conversation_id: cid,
+          platillo: 'Nada',
+          kilocalorias: 0,
+          proteinas: 0,
+          carbohidratos: 0,
+          grasas: 0
+        },
+        { cerrar: true }
+      );
     } catch (e) {
       saveError =
         e instanceof TypeError
