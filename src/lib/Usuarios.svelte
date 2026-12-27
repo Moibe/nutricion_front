@@ -1,13 +1,25 @@
 <script lang="ts">
-  // Página de administración de usuarios (solo el dueño, id=1 -- ver
-  // +page.server.ts). Reusa el mismo patrón de confirmación inline que ya
-  // usa ListadoComidas.svelte (.confirmar-eliminar) para la única acción
-  // realmente consecuente (desactivar); "nuevo código" y "cerrar sesión" son
-  // reversibles con un tap más, así que disparan directo sin confirmar.
+  // Contenido del bloque "Usuarios" de /configuracion (solo el dueño, id=1 --
+  // el permiso y las acciones que se disparan aquí viven en el
+  // +page.server.ts de esa página). Reusa el mismo patrón de confirmación
+  // inline que ya usa ListadoComidas.svelte (.confirmar-eliminar) para la
+  // única acción realmente consecuente (desactivar); "nuevo código" y "cerrar
+  // sesión" son reversibles con un tap más, así que disparan directo sin
+  // confirmar.
   import { enhance } from '$app/forms';
-  import type { PageData, ActionData } from './$types';
 
-  let { data, form }: { data: PageData; form: ActionData } = $props();
+  let {
+    usuarios,
+    form
+  }: {
+    usuarios: { id: number; nombre: string; activo: boolean; created_at: string }[];
+    form: {
+      errorUsuarios?: string;
+      creado?: boolean;
+      nombreCreado?: string;
+      codigoCreado?: string;
+    } | null;
+  } = $props();
 
   let confirmandoDesactivar = $state<number | null>(null);
   let enviandoId = $state<number | null>(null);
@@ -15,6 +27,14 @@
 
   let codigoInput: HTMLInputElement | undefined = $state();
   let copiado = $state(false);
+  let aviso: HTMLElement | undefined = $state();
+
+  // El código solo se enseña una vez, y el error dice por qué no se hizo nada:
+  // los dos salen arriba de la lista, así que si el botón quedaba más abajo
+  // (agregar usuario, en el celular) hay que traerlos a la vista.
+  $effect(() => {
+    if (form?.creado || form?.errorUsuarios) aviso?.scrollIntoView({ block: 'nearest' });
+  });
 
   async function copiarCodigo(codigo: string) {
     try {
@@ -35,16 +55,9 @@
   }
 </script>
 
-<svelte:head>
-  <title>Admin · Kcal</title>
-</svelte:head>
-
-<section class="admin">
-  <h1>Usuarios</h1>
-  <p class="sub">Quién puede entrar a Kcal. No hay auto-registro — das de alta desde aquí.</p>
-
+<div class="usuarios">
   {#if form?.creado}
-    <div class="codigo-banner">
+    <div class="codigo-banner" bind:this={aviso}>
       <p>
         Código de acceso para <strong>{form.nombreCreado}</strong> — compártelo, no se vuelve a
         mostrar (si se pierde, usa "Nuevo código"):
@@ -65,12 +78,12 @@
     </div>
   {/if}
 
-  {#if form?.error}
-    <p class="error">⚠️ {form.error}</p>
+  {#if form?.errorUsuarios}
+    <p class="error" bind:this={aviso}>⚠️ {form.errorUsuarios}</p>
   {/if}
 
   <div class="lista">
-    {#each data.usuarios as u (u.id)}
+    {#each usuarios as u (u.id)}
       <div class="fila">
         <div class="fila-cabeza">
           <div class="fila-info">
@@ -200,7 +213,7 @@
   </div>
 
   <div class="agregar">
-    <h2>Agregar usuario</h2>
+    <h3>Agregar usuario</h3>
     <form
       method="POST"
       action="?/crear"
@@ -228,25 +241,9 @@
       para unas cuantas personas de confianza.
     </p>
   </div>
-</section>
+</div>
 
 <style>
-  .admin {
-    max-width: 640px;
-  }
-
-  h1 {
-    margin: 0 0 0.3rem;
-    font-size: 1.6rem;
-    color: var(--ink);
-  }
-
-  .sub {
-    margin: 0 0 1.5rem;
-    color: var(--ink-soft);
-    font-size: 0.92rem;
-  }
-
   .codigo-banner {
     background: rgba(215, 255, 61, 0.25);
     border: 1px solid rgba(15, 15, 15, 0.15);
@@ -268,6 +265,7 @@
 
   .codigo-valor {
     flex: 1;
+    min-width: 0;
     font-family: ui-monospace, 'Cascadia Code', monospace;
     font-size: 0.85rem;
     padding: 0.5rem 0.7rem;
@@ -302,14 +300,14 @@
   .lista {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
-    margin-bottom: 1.8rem;
+    gap: 0.5rem;
+    margin-bottom: 1.1rem;
   }
 
   .fila {
     background: #ffffff;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 0.8rem 1rem;
   }
 
@@ -407,6 +405,7 @@
 
   .confirmar-acciones {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
   }
 
@@ -447,25 +446,27 @@
   }
 
   .agregar {
-    background: #ffffff;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 1rem;
+    border-top: 1px solid var(--line);
+    padding-top: 1rem;
   }
 
-  .agregar h2 {
+  .agregar h3 {
     margin: 0 0 0.7rem;
     font-size: 1rem;
     color: var(--ink);
   }
 
+  /* wrap + min-width:0: un <input> trae un ancho mínimo propio, y en el
+     celular los dos juntos se salían de la pantalla con todo y el botón. */
   .agregar form {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.6rem;
   }
 
   .agregar input {
-    flex: 1;
+    flex: 1 1 10rem;
+    min-width: 0;
     padding: 0.6rem 0.85rem;
     border-radius: 8px;
     border: 1px solid var(--line);

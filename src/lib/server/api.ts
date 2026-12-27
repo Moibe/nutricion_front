@@ -1,5 +1,5 @@
 // Llamadas server-to-server a nutricion_api, con los mismos headers de auth
-// que usa el proxy /api/[...ruta] -- compartido para que /admin (que le
+// que usa el proxy /api/[...ruta] -- compartido para que /configuracion (que le
 // pega a la API directo desde su +page.server.ts, sin rebotar por su propio
 // proxy) no duplique esta construcción de headers.
 import { env } from '$env/dynamic/private';

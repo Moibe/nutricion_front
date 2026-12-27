@@ -122,7 +122,7 @@
   {@render children()}
 {:else}
   <TopNav {mobileOpen} {toggleMobile} usuario={data.usuario} />
-  <Sidebar {collapsed} {toggleCollapsed} {mobileOpen} {closeMobile} usuario={data.usuario} />
+  <Sidebar {collapsed} {toggleCollapsed} {mobileOpen} {closeMobile} />
   <!-- data-daltonismo aquí y no en cada página: los tokens de color se
        redefinen en este contenedor y bajan por cascada a TODO lo de adentro,
        así que una sola línea cubre la tabla de Registro Diario, los chips de

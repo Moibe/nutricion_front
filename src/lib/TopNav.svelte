@@ -324,8 +324,8 @@
     border-color: var(--ink);
   }
 
-  /* Mismo trato que .calendario-btn, pero con el color ya reservado para lo
-     admin-only (Usuarios en Sidebar.svelte usa el mismo ámbar). */
+  /* Mismo trato que .calendario-btn, pero en ámbar: el color reservado para lo
+     admin-only. */
   .config-btn {
     display: inline-flex;
     align-items: center;

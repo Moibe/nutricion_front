@@ -1,30 +1,30 @@
 <script lang="ts">
-  // Preferencias del usuario en curso (no ajustes globales de la app): lo que
-  // se elige aquí solo cambia cómo TÚ ves las cosas.
+  // Lo que se maneja desde el engrane: quién puede entrar a Kcal (Usuarios) y
+  // las preferencias del usuario en curso, que solo cambian cómo TÚ ves las
+  // cosas.
   import { enhance } from '$app/forms';
   import { DALTONISMOS, type Daltonismo } from '$lib/daltonismo';
+  import Usuarios from '$lib/Usuarios.svelte';
+  import type { PageData, ActionData } from './$types';
 
-  let {
-    data,
-    form
-  }: {
-    data: { daltonismo: Daltonismo };
-    form: { error?: string; guardado?: boolean } | null;
-  } = $props();
+  let { data, form }: { data: PageData; form: ActionData } = $props();
 
   // Copia local para que la muestra de abajo se repinte al instante al elegir
   // una opción, sin esperar a guardar.
   let seleccion = $state<Daltonismo>(data.daltonismo);
   let guardando = $state(false);
 
-  // Re-sincroniza con lo guardado cada vez que el load vuelve a correr (al
-  // guardar, o al volver a entrar a la página). Sin esto, `seleccion` se queda
-  // con el valor que tenía al montar el componente.
+  // Re-sincroniza con lo guardado cuando CAMBIA (al guardar, o al volver a
+  // entrar a la página). Sin esto, `seleccion` se queda con el valor que tenía
+  // al montar el componente. Pasa por un $derived porque el load también corre
+  // con cada acción de Usuarios: leyendo `data` directo, eso borraba la opción
+  // elegida que aún no se guardaba.
+  const guardado = $derived(data.daltonismo);
   $effect(() => {
-    seleccion = data.daltonismo;
+    seleccion = guardado;
   });
 
-  const hayCambio = $derived(seleccion !== data.daltonismo);
+  const hayCambio = $derived(seleccion !== guardado);
 </script>
 
 <svelte:head>
@@ -35,6 +35,12 @@
   <h1>Configuración</h1>
 
   <div class="bloque">
+    <h2>Usuarios</h2>
+    <p class="ayuda">Quién puede entrar a Kcal. No hay auto-registro — das de alta desde aquí.</p>
+    <Usuarios usuarios={data.usuarios} {form} />
+  </div>
+
+  <div class="bloque">
     <h2>Filtro de daltonismo</h2>
     <p class="ayuda">
       En Registro Diario, el peso de cada día trae un triangulito que dice si subiste o bajaste
@@ -42,8 +48,8 @@
       tipo que te corresponda y se repintan con colores que sí se distingan. Solo te afecta a ti.
     </p>
 
-    {#if form?.error}
-      <div class="error">⚠️ {form.error}</div>
+    {#if form?.errorFiltro}
+      <div class="error">⚠️ {form.errorFiltro}</div>
     {/if}
 
     <form
